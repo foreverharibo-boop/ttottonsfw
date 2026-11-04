@@ -12,6 +12,74 @@ const tag = nsfw ? 'scene_state' : 'sfw_scene';
 const report = { location: 'Room', characters: { A: { appearance: 'Coat', clothing: 'Coat', position: 'Chair', holding: 'Book', condition: 'Calm', contact: 'None' } },
     acts: ['Discussed the plan'], next: ['Read the note'], heat: 8, intensity: 8, stage: 5 };
 
+for (const [intensity, turns] of [['gentle', 1], ['slow', 2], ['verySlow', 3]]) {
+    test(`automatic progression ${intensity}: stage five advances on exactly ${turns} completed replies`, () => {
+        const r = setup(); r.settings.slowBurnIntensity = intensity;
+        r.receive(); r.prepare();
+        for (let i = 1; i <= turns; i++) {
+            r.context.chat.push({ is_user: true, mes: `Turn ${i}`, send_date: `auto-${i}` });
+            r.receive(report, `Reply ${i}`);
+            assert.equal(r.api.slowBurnProgress().stage, i === turns ? 6 : 5);
+        }
+        assert.equal(r.api.slowBurnProgress().turns, 0);
+        assert.match(r.prepare(), /CURRENT STAGE 6\/6/);
+        // Model still reports five: it cannot undo the pacing schedule.
+        assert.equal(r.api.effectiveState().state.stage, 5);
+        const restored = setup(r.context); restored.settings.slowBurnIntensity = intensity;
+        assert.equal(restored.api.slowBurnProgress().stage, 6);
+        assert.equal(restored.api.slowBurnProgress().turns, 0);
+        const last = r.context.chat.at(-1);
+        last.swipe_id = 1; last.mes = 'Replacement.' + `<scene_state>${JSON.stringify(report)}</scene_state>`;
+        r.api.handleIncomingMessage(r.context.chat.length - 1);
+        r.prepare(); r.prepare();
+        assert.equal(r.api.slowBurnProgress().stage, 6);
+        assert.equal(r.api.slowBurnProgress().turns, 0);
+        r.context.chat.pop();
+        assert.equal(r.api.slowBurnProgress().stage, 5);
+    });
+}
+
+test('locked turns do not skip multiple stages on unlock; manual changes start a new stage counter', () => {
+    const r = setup(); r.settings.slowBurnIntensity = 'gentle'; r.receive(); r.prepare();
+    r.meta.slowBurnLocked = true; r.meta.slowBurnStageOverride = 3; r.prepare();
+    for (let i = 0; i < 4; i++) {
+        r.context.chat.push({ is_user: true, mes: `Turn ${i}` }); r.receive();
+        assert.equal(r.api.slowBurnProgress().stage, 3);
+    }
+    r.meta.slowBurnLocked = false; r.meta.slowBurnStageOverride = null;
+    assert.equal(r.api.slowBurnProgress().stage, 4);
+    assert.equal(r.api.slowBurnProgress().turns, 0);
+    r.meta.slowBurnStageOverride = 5;
+    assert.equal(r.api.slowBurnProgress().stage, 5);
+    assert.equal(r.api.slowBurnProgress().turns, 0);
+    r.context.chat.push({ is_user: true, mes: 'Next' }); r.receive();
+    assert.equal(r.api.slowBurnProgress().stage, 6);
+});
+
+test('all pacing stages advance once per completed reply, stop at six, and preserve the final-stage minimum', () => {
+    const r = setup();
+    Object.assign(r.settings, { slowBurnIntensity: 'gentle', armMode: 'manual' });
+    const state = { ...report, heat: 5, stage: 1 };
+    r.receive(state); r.prepare();
+    for (let stage = 2; stage <= 6; stage++) {
+        r.context.chat.push({ is_user: true, mes: `Next ${stage}` });
+        const pending = { mes: 'Streaming', gen_started: 'start' };
+        r.context.chat.push(pending);
+        assert.equal(r.api.slowBurnProgress().stage, stage - 1);
+        pending.gen_finished = 'end';
+        pending.mes += `<scene_state>${JSON.stringify(state)}</scene_state>`;
+        r.api.handleIncomingMessage(r.context.chat.length - 1);
+        assert.equal(r.api.slowBurnProgress().stage, stage);
+        assert.equal(r.api.slowBurnProgress().turns, 0);
+    }
+    assert.equal(r.api.slowBurnProgress().canConclude, false);
+    r.context.chat.push({ is_user: true, mes: 'Final turn' }); r.receive(state);
+    assert.equal(r.api.slowBurnProgress().stage, 6);
+    assert.equal(r.api.slowBurnProgress().canConclude, true);
+    r.settings.slowBurnEnabled = false;
+    assert.equal(r.api.slowBurnStageInfo().stage, 1, 'off uses observed state, not the schedule');
+});
+
 test('stage-five variety guidance follows the current explicit lock and never persists after disabling it', () => {
     const r = setup(); r.receive();
     const guidance = /STAGE-5 LOCK — NARRATIVE VARIETY/;
@@ -54,7 +122,7 @@ function setup(persisted = null) {
     vm.createContext(env);
     const script = source.slice(0, source.indexOf('const bootContext = getContext();'))
         .replaceAll('export function ', 'function ').replace('import.meta.url', "'file:///extension/index.js'");
-    vm.runInContext(script + '\nglobalThis.api={getSettings,getChatMeta,handleIncomingMessage,effectiveState,prepareSceneInjection,slowBurnStageInfo,slowBurnProgress,renderSlowBurnPanel,snapshotForMessage,buildSlowBurnLines,diagnosticState,diagnosticReport};', env);
+    vm.runInContext(script + '\nglobalThis.api={getSettings,getChatMeta,handleIncomingMessage,effectiveState,prepareSceneInjection,slowBurnStageInfo,slowBurnProgress,consecutiveSlowBurnTurns,renderSlowBurnPanel,snapshotForMessage,buildSlowBurnLines,diagnosticState,diagnosticReport};', env);
     const api = env.api; api.getSettings(); api.getChatMeta();
     function receive(state = report, body = 'Current reply.' + 'X'.repeat(40)) {
         context.chat.push({ mes: body + `<${tag}>${JSON.stringify(state)}</${tag}>`, is_user: false });
@@ -79,6 +147,7 @@ test('invalidating a saved stage five never injects a stage-one cap; a new valid
     assert.doesNotMatch(prompt, /CURRENT STAGE \d\/6|MAXIMUM CHARACTER-INITIATED STAGE|current cap \d/);
     r.receive(report, 'Verified continuation.');
     assert.match(r.prepare(), /CURRENT STAGE 5\/6/);
+    r.meta.slowBurnSessionActive = false; r.meta.slowBurnAutoStage = null;
     r.receive({ ...report, stage: 1, heat: 5 }, 'New scene.');
     assert.match(r.prepare(), /CURRENT STAGE 1\/6/);
     assert.equal(r.settings.autoRefine, false);
@@ -110,9 +179,9 @@ test('manual stage locks and user targets keep priority with an unknown reported
 test('changed historical reports do not count toward verified stage residence', () => {
     const r = setup(); const first = r.receive(); r.receive();
     Object.assign(r.meta, { slowBurnSessionActive: true, slowBurnSessionStartAssistantCount: 0 });
-    assert.equal(r.api.slowBurnProgress().turns, 2);
+    assert.equal(r.api.consecutiveSlowBurnTurns(5), 2);
     first.mes = 'Changed history.';
-    assert.equal(r.api.slowBurnProgress().turns, 1);
+    assert.equal(r.api.consecutiveSlowBurnTurns(5), 1);
 });
 
 test('unknown stage renders as waiting, cannot be locked, and supports explicit selection and recovery', () => {
@@ -164,7 +233,7 @@ for (const [heat, stage] of [[7, 1], [8, 1], [10, 2]]) test(`heat ${heat}/stage 
         r.meta.slowBurnTargetActive = false;
         r.receive({ ...report, heat: 8, stage: 5 }, 'Verified continuation.');
         assert.match(r.prepare(), /CURRENT STAGE 5\/6/);
-        assert.equal(r.api.slowBurnStageInfo().source, 'reported');
+        assert.equal(r.api.slowBurnStageInfo().source, 'scheduled');
         assert.equal(JSON.stringify(r.context.chat[0].extra), saved);
         assert.equal(r.calls, 0);
     }
@@ -177,7 +246,8 @@ test('conflicting historical reports do not satisfy stage residence after a cons
     assert.equal(r.api.slowBurnProgress().turns, 1);
     assert.match(r.prepare(), /MAXIMUM CHARACTER-INITIATED STAGE THIS RESPONSE: 1\/6/);
     r.receive({ ...report, heat: 5, stage: 1 });
-    assert.equal(r.api.slowBurnProgress().turns, 2);
+    assert.equal(r.api.slowBurnProgress().turns, 0);
+    assert.equal(r.api.slowBurnProgress().stage, 2);
     assert.match(r.prepare(), /MAXIMUM CHARACTER-INITIATED STAGE THIS RESPONSE: 2\/6/);
 });
 

@@ -45,7 +45,7 @@ function combined(r){return Object.values(r.prompts).join('\n');}
 function schemas(r){return [...combined(r).matchAll(/<(sfw_scene|scene_state)>({[^\n]+})<\/\1>/g)].map(m=>JSON.parse(m[2]));}
 
 test('embedded shared helpers match their independently tested sources',()=>{
-    for(const file of ['scene-collection-ui.js','custom-injection.js','slow-burn-turns.js','scene-body.js','body-tokens.js','compact-report.js']){
+    for(const file of ['scene-collection-ui.js','custom-injection.js','slow-burn-turns.js','slow-burn-auto.js','scene-body.js','body-tokens.js','compact-report.js']){
         const embedded=sources[own].split(`// BEGIN ${file}\n`)[1].split(`\n// END ${file}`)[0];
         assert.equal(embedded,fs.readFileSync(new URL('../'+file,import.meta.url),'utf8').replaceAll('export function ','function '));
     }
