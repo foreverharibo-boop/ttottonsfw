@@ -11,6 +11,26 @@ const promptKey = nsfw ? 'ttotto_nsfw_continuity' : 'ttotto_sfw_continuity';
 const tag = nsfw ? 'scene_state' : 'sfw_scene';
 const report = { location: 'Room', characters: { A: { appearance: 'Coat', clothing: 'Coat', position: 'Chair', holding: 'Book', condition: 'Calm', contact: 'None' } },
     acts: ['Discussed the plan'], next: ['Read the note'], heat: 8, intensity: 8, stage: 5 };
+
+test('stage-five variety guidance follows the current explicit lock and never persists after disabling it', () => {
+    const r = setup(); r.receive();
+    const guidance = /STAGE-5 LOCK — NARRATIVE VARIETY/;
+    assert.doesNotMatch(r.prepare(), guidance);
+    r.meta.slowBurnLocked = true;
+    assert.match(r.prepare(), guidance);
+    assert.match(r.prepare(), /ABSOLUTE NO-CONCLUSION LOCK/);
+    r.meta.slowBurnLocked = false;
+    assert.doesNotMatch(r.prepare(), guidance);
+    r.meta.slowBurnLocked = true;
+    for (const stage of [1, 2, 3, 4, 6]) {
+        r.meta.slowBurnStageOverride = stage;
+        assert.doesNotMatch(r.prepare(), guidance);
+    }
+    r.meta.slowBurnStageOverride = 5;
+    assert.match(r.prepare(), guidance);
+    r.settings.slowBurnEnabled = false;
+    assert.doesNotMatch(r.prepare(), guidance);
+});
 function setup(persisted = null) {
     const prompts = {};
     const settings = { settingsSchemaVersion: 4, enabled: true, adultConfirmed: true, armMode: 'auto', autoRefine: false, slowBurnEnabled: true };
