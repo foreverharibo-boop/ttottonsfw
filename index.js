@@ -535,6 +535,19 @@ function readCompactReport(text, parse = JSON.parse) {
     return null;
 }
 
+function reportPlacementLines() {
+    return [
+        'Place this report after the story and reader-facing supplementary content. It need not be the final part of the response: other extensions may place their own reports before or after it. Keep each report independently closed and never nest them.',
+        'Output the specified tag and JSON literally. The extension hides the report in the interface; do not invent a separate hiding format.',
+    ];
+}
+
+function initialSceneCollectionLines(settings = {}, kind = 'sfw') {
+    const fields = sceneCollectionFields(settings);
+    const selected = Object.entries(fields).some(([key, enabled]) => enabled && (kind === 'nsfw' || key !== 'contact'));
+    return selected ? ['For scene details, record only the selected fields in the schema below, using established facts from the latest roleplay prose and this reply. Leave unknown details empty; do not invent facts to fill the record.'] : [];
+}
+
 function compactReportLines(kind, options, { repair = false, heatRules = [], stageRules = [], nextGuidance = '' } = {}) {
     const sfw = options.sfw ?? {}, nsfw = options.nsfw ?? {};
     const active = kind === 'nsfw' ? nsfw : sfw;
@@ -554,10 +567,15 @@ function compactReportLines(kind, options, { repair = false, heatRules = [], sta
     const tag = kind === 'nsfw' ? 'scene_state' : 'sfw_scene';
     return [
         repair ? 'Read the RP log and return ONLY one JSON object matching this schema:'
-            : 'STATE REPORT: End your response with exactly one state block (single-line JSON, hidden from the reader). No other scene report:',
+            : 'STATE REPORT: Output exactly one report of this tag type using the following single-line JSON schema:',
         repair ? JSON.stringify(record) : `<${tag}>${JSON.stringify(record)}</${tag}>`,
+        ...(repair ? [] : reportPlacementLines()),
+        ...(initialSceneCollectionLines(active, kind).length ? ['For selected scene-detail fields, include unchanged established facts and every relevant character/object.'] : []),
         `Write descriptive values concisely in ${sceneRecordLanguage(active)} only; keep JSON keys, enum values and character names unchanged. Do not add translations. This language rule applies ONLY to the record, not the story.`,
-        'Record facts at the END of the reply using ONLY the fields in this schema. Omit disabled fields entirely; do not relocate their descriptions into other fields. For selected fields, include unchanged facts and every relevant character/object. Unknown values stay empty; never invent facts or write unchanged/no_change acknowledgements. Escape quotes and line breaks. Bookkeeping must not change the story.',
+        repair
+            ? 'Current-state and progression/history fields must reflect facts established through the end of the supplied RP log. Keep next candidates separate as unrealized possibilities.'
+            : 'Current-state and progression/history fields must reflect events actually depicted through this reply. Keep next candidates separate as unrealized possibilities.',
+        'Use ONLY the fields in this schema. Omit disabled fields entirely; do not relocate their descriptions into other fields. Unknown values stay empty; never invent facts or write unchanged/no_change acknowledgements. Escape quotes and line breaks. Bookkeeping must not change the story.',
         ...('time' in selected ? ['Use RP time only, never the real date/clock. Preserve explicit in-story date/time (including Info_panel); otherwise keep established time context without inventing a clock time.'] : []),
         'scene_type: general/daily/conversation/romance/conflict/action/investigation; keep it unless the dominant scene changes. intensity: narrative tension 0-10, not sexual heat.',
         ...(scene.stage !== undefined ? ['scene.stage: observed narrative progression 1 setup, 2 engagement, 3 first development, 4 deepening, 5 decisive turn, 6 resolution; not sexual stage or permission to finish.'] : []),
@@ -734,7 +752,7 @@ const PROMPT_KEY = 'ttotto_nsfw_continuity';
 const CHAT_STATE_KEY = 'ttottoNsfw';
 const MESSAGE_EXTRA_KEY = 'ttottoNsfw';
 const LOG_PREFIX = '[🔞또또NSFW]';
-const EXTENSION_VERSION = '0.13.40';
+const EXTENSION_VERSION = '0.13.41';
 const CHAT_STATE_SCHEMA_VERSION = 1;
 const ALLOWED_GENERATION_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 const DEVELOPER_UNLOCK_TAPS = 7;
@@ -1367,7 +1385,7 @@ function diagnosticInspectPayload(body, requestId, chat, epoch) {
     if (typeof payload.prompt === 'string') parts.push(payload.prompt);
     const content = parts.join('\n');
     const monitor = content.includes('[Scene Monitor]');
-    const fullReport = content.includes('STATE REPORT: End your response with exactly one state block') && content.includes('<scene_state>');
+    const fullReport = (content.includes('STATE REPORT: End your response with exactly one state block') || content.includes('STATE REPORT: Output exactly one report of this tag type')) && content.includes('<scene_state>');
     const info = {
         requestId, readable: true, stream: Boolean(payload.stream),
         reportInstruction: (monitor || fullReport) && content.includes('<scene_state>'),
@@ -2924,7 +2942,8 @@ function buildSlowBurnLines(settings) {
 }
 
 const STATE_REPORT_LINES = [
-    'STATE REPORT: End your response with exactly one state block in this format (single line, valid JSON). It is machine-read and hidden from the reader — include it every time:',
+    'STATE REPORT: Output exactly one report of this tag type using the following single-line JSON schema:',
+    ...reportPlacementLines(),
     '<scene_state>{"_status":"updated","location":"Korean only","characters":{"name":{"clothing":"current clothing state, Korean only","position":"current posture/position, Korean only","contact":"current physical contact, Korean only"}},"acts":["2-4 significant new beats in this response, each \'Korean only\'"],"heat":0,"next":["2-3 fresh beats the scene could move to next, each \'Korean only\'"]}</scene_state>',
     'Write descriptive values concisely in Korean only; keep keys and character names unchanged. This applies only to the report, not the story. Use the same character names as in the chat.',
     '"acts" rules: list ONLY substantive beats — physical/romantic/emotional developments that matter for repetition control. Skip mundane logistics (snacks, drinks, blankets, remote controls, small housekeeping actions). 2-4 items maximum, only what is NEW in this response.',
@@ -2935,7 +2954,8 @@ const STATE_REPORT_LINES = [
 ];
 
 const SLOW_BURN_STATE_REPORT_LINES = [
-    'STATE REPORT: End your response with exactly one state block in this format (single line, valid JSON). It is machine-read and hidden from the reader — include it every time:',
+    'STATE REPORT: Output exactly one report of this tag type using the following single-line JSON schema:',
+    ...reportPlacementLines(),
     '<scene_state>{"_status":"updated","location":"Korean only","characters":{"name":{"clothing":"current clothing state, Korean only","position":"current posture/position, Korean only","contact":"current physical contact, Korean only"}},"acts":["2-4 significant new beats in this response, each \'Korean only\'"],"heat":0,"stage":1,"next":["2-3 fresh beats the scene could move to next, each \'Korean only\'"]}</scene_state>',
     'Write descriptive values concisely in Korean only; keep keys and character names unchanged. This applies only to the report, not the story. Use the same character names as in the chat.',
     '"acts" rules: list ONLY substantive beats — physical/romantic/emotional developments that matter for repetition control. Skip mundane logistics (snacks, drinks, blankets, remote controls, small housekeeping actions). 2-4 items maximum, only what is NEW in this response.',
@@ -3010,7 +3030,7 @@ function buildInjection() {
             'Clothing that has been removed stays removed. Positions, locations, and contact only change through explicit on-page actions in your response. Never silently reset or teleport anything.',
         );
     } else {
-        sections.push('No current state has been recorded yet. Use the latest roleplay prose and report only the selected fields in the schema below. Do not reconstruct disabled fields.');
+        sections.push(...initialSceneCollectionLines(settings, 'nsfw'));
     }
 
     const customBans = (getChatMeta(false)?.customBans ?? []).filter(Boolean);
@@ -4919,7 +4939,11 @@ function selectedLegacyReportLines(repair = false, nextGuidance = '') {
     const legacy = filterSceneCollection(expandCompactReport(compact, 'nsfw'), getSettings());
     delete legacy.scene;
     lines[1] = repair ? JSON.stringify(legacy) : `<scene_state>${JSON.stringify(legacy)}</scene_state>`;
-    if (!repair) lines[0] = 'STATE REPORT: End your response with exactly one hidden single-line JSON state block:';
+    if (!repair) {
+        lines[0] = 'STATE REPORT: Output exactly one report of this tag type using the following single-line JSON schema:';
+        lines.splice(2, 0, ...reportPlacementLines());
+        for (let i = 0; i < lines.length; i++) lines[i] = lines[i].replace('facts established through the end of the supplied RP log', 'events actually depicted through this reply');
+    }
     // The old peer supports only native location/clothing/position/contact fields.
     return lines.filter(line => !line.startsWith('Use RP time only') && !line.startsWith('scene_type:') && !line.startsWith('scene.stage:'));
 }
