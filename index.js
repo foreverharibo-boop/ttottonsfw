@@ -752,7 +752,7 @@ const PROMPT_KEY = 'ttotto_nsfw_continuity';
 const CHAT_STATE_KEY = 'ttottoNsfw';
 const MESSAGE_EXTRA_KEY = 'ttottoNsfw';
 const LOG_PREFIX = '[🔞또또NSFW]';
-const EXTENSION_VERSION = '0.13.41';
+const EXTENSION_VERSION = '0.13.42';
 const CHAT_STATE_SCHEMA_VERSION = 1;
 const ALLOWED_GENERATION_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 const DEVELOPER_UNLOCK_TAPS = 7;
@@ -1226,6 +1226,8 @@ function diagnosticScope() {
 }
 function diagnosticRecord(stage, data = {}, chat = diagnosticScope()) {
     if (!diagnosticsEnabled()) return;
+    // Do not inspect chat history for diagnostics while recording is off.
+    if (typeof data === 'function') data = data();
     // Only call with structural values computed below, never API/user text.
     const values = {};
     for (const [key, value] of Object.entries(data)) {
@@ -1323,9 +1325,12 @@ function diagnosticReport() {
         current: diagnosticState(), events: diagnosticRows }, null, 2);
 }
 function renderDiagnostics() {
+    if (!uiReady || !popupOpen || activeUiTab !== 'diagnostics') return;
     try {
         const box = document.getElementById('tns-diagnostic-log');
-        if (box) box.value = diagnosticReport();
+        // Explicit copy/download can still produce a current snapshot when stopped.
+        if (box) box.value = diagnosticsEnabled() ? diagnosticReport()
+            : diagnosticRows.length ? JSON.stringify({ recording: false, events: diagnosticRows }, null, 2) : '';
         const status = document.getElementById('tns-diagnostic-status');
         if (status) status.textContent = `${diagnosticsEnabled() ? '기록 중' : '기록 꺼짐'} · ${diagnosticRows.length}/${DIAGNOSTIC_LIMIT}건 · 새로고침하면 지워져요`;
     } catch { /* A missing/stale diagnostics panel must not affect generation. */ }
@@ -1998,7 +2003,7 @@ function maybeStealthRelease() {
         .filter((message) => message && !message.is_system).at(-1);
     const routineTransition = Boolean(latest && nsfwScoreDetail(stripStateTag(latest.mes)).routineOnly);
     if (settings.armMode === 'auto' && heat == null && !routineTransition) {
-        diagnosticRecord('release_skipped', { reason: 'missing_current_heat', ...diagnosticState() });
+        diagnosticRecord('release_skipped', () => ({ reason: 'missing_current_heat', ...diagnosticState() }));
         return false;
     }
     const prematureSlowBurnEnd = settings.slowBurnEnabled
@@ -2019,7 +2024,7 @@ function maybeStealthRelease() {
     meta.stealthCooldownFrom = chat.length;
     meta.stealthCooldownReason = 'scene-ended';
     saveChatMeta();
-    diagnosticRecord('release_decision', { reason: 'current_scene_ended', routineTransition, reportedHeatPresent: heat != null, ...(heat != null ? { reportedHeat: heat } : {}), ...diagnosticState() });
+    diagnosticRecord('release_decision', () => ({ reason: 'current_scene_ended', routineTransition, reportedHeatPresent: heat != null, ...(heat != null ? { reportedHeat: heat } : {}), ...diagnosticState() }));
     toastr.info('현재 성적 행동이 끝난 것을 감지해 또또SFW로 인계해요.', '🔞또또NSFW');
     if (uiReady) updateUi();
     return true;
@@ -2875,7 +2880,7 @@ function buildTargetFinalEnforcementLines() {
 }
 
 function buildSlowBurnLines(settings) {
-    diagnosticRecord('slow_burn_policy_composed', { ...diagnosticStage(effectiveState().state, 'current'), ...diagnosticSlowBurn() });
+    diagnosticRecord('slow_burn_policy_composed', () => ({ ...diagnosticStage(effectiveState().state, 'current'), ...diagnosticSlowBurn() }));
     if (slowBurnTargetProgress().active) return buildTargetSlowBurnLines();
     const progress = slowBurnProgress(settings);
     if (progress.stage === null) return [
@@ -3200,13 +3205,13 @@ function prepareSceneInjection({ generationType, consumeBridge = true } = {}) {
             console.debug(`${LOG_PREFIX} 수동 해제 브릿지 주입 (${prompt.length}자)`);
             return;
         }
-        if (!isSupervising()) { diagnosticRecord('injection_skipped', { reason: 'not_supervising', ...diagnosticState() }); return; }
+        if (!isSupervising()) { diagnosticRecord('injection_skipped', () => ({ reason: 'not_supervising', ...diagnosticState() })); return; }
         maybeStealthRelease(); // 유저가 이미 일상 장면으로 전환했다면 이번 생성부터 바로 해제
         maybeStealthArm(); // 방금 보낸 유저 메시지까지 반영해 생성 직전에 감지
         if (settings.slowBurnEnabled && isFullyArmed()) startSlowBurnSessionIfNeeded();
         const prompt = buildInjection();
-        if (!prompt) { diagnosticRecord('injection_skipped', { reason: 'stealth_waiting', ...diagnosticState() }); return; }
-        diagnosticRecord('injection_registered', { reason: isFullyArmed() ? 'active' : 'monitor_or_bridge', chars: prompt.length, reportInstruction: prompt.includes('<scene_state>'), ...diagnosticState() });
+        if (!prompt) { diagnosticRecord('injection_skipped', () => ({ reason: 'stealth_waiting', ...diagnosticState() })); return; }
+        diagnosticRecord('injection_registered', () => ({ reason: isFullyArmed() ? 'active' : 'monitor_or_bridge', chars: prompt.length, reportInstruction: prompt.includes('<scene_state>'), ...diagnosticState() }));
         getContext().setExtensionPrompt(PROMPT_KEY, prompt, PROMPT_POSITION_IN_CHAT, 0, false, PROMPT_ROLE_SYSTEM);
         // 해제 브릿지는 딱 한 번만: 이번 생성에 실렸으면 플래그를 끈다 (미리보기는 소모하지 않음)
         if (consumeBridge && meta?.bridgePending && !isFullyArmed()) {
@@ -3222,7 +3227,7 @@ function prepareSceneInjection({ generationType, consumeBridge = true } = {}) {
 
 function onGenerationStarted(type, _options, dryRun) {
     if (dryRun) return;
-    diagnosticRecord('generation_started', { reason: normalizeGenerationType(type), ...diagnosticState() });
+    diagnosticRecord('generation_started', () => ({ reason: normalizeGenerationType(type), ...diagnosticState() }));
     if (ALLOWED_GENERATION_TYPES.has(normalizeGenerationType(type))) reconcileReportedRelease();
     beginSceneGeneration(type, true);
     const generationType = normalizeGenerationType(type);
@@ -3470,7 +3475,7 @@ async function runRefine({ manual = false } = {}) {
         applyReportedHeat(state, target);
         if (settings.armMode !== 'manual') maybeStealthRelease();
         saveChatMeta();
-        diagnosticRecord('refine_saved', { message: getContext().chat.indexOf(target), swipe: targetSwipe, ...diagnosticCache(target), ...diagnosticState() });
+        diagnosticRecord('refine_saved', () => ({ message: getContext().chat.indexOf(target), swipe: targetSwipe, ...diagnosticCache(target), ...diagnosticState() }));
         if (manual) toastr.success('보조 AI가 장면 상태를 다시 잡았어요.', '🔞또또NSFW');
         return true;
     } catch (error) {
@@ -3492,7 +3497,7 @@ async function runRefine({ manual = false } = {}) {
 }
 
 function scheduleAutoRefine() {
-    if (!getSettings().autoRefine || !autoRefineNeeded()) { diagnosticRecord('refine_skipped', { reason: !getSettings().autoRefine ? 'auto_refine_off' : 'not_needed', ...diagnosticState() }); return; }
+    if (!getSettings().autoRefine || !autoRefineNeeded()) { diagnosticRecord('refine_skipped', () => ({ reason: !getSettings().autoRefine ? 'auto_refine_off' : 'not_needed', ...diagnosticState() })); return; }
     if (generationEvents.some((type) => ALLOWED_GENERATION_TYPES.has(type))) return;
     const target = captureRefineTarget();
     if (!target || sameRefineTarget(target, lastAutoRefineTarget)) { diagnosticRecord('refine_skipped', { reason: 'same_target_or_absent' }); return; }
@@ -3664,7 +3669,7 @@ function handleIncomingMessage(index) {
     // 첫 감지 답변도 올바른 담당으로 수집한다. 본문을 지우기 전에 판단한다.
     maybeStealthArm();
     const { changed, found, state } = harvestMessage(message);
-    diagnosticRecord('collection_result', { message: index, swipe: currentSwipeIndex(message), found, wrote: Boolean(state), stripped: changed, ...diagnosticCache(message) });
+    diagnosticRecord('collection_result', () => ({ message: index, swipe: currentSwipeIndex(message), found, wrote: Boolean(state), stripped: changed, ...diagnosticCache(message) }));
     if (found) {
         if (!stateCompletenessIssues(state ?? snapshotForMessage(message)?.state, settings).length) refineFailure = null;
         // 새 스냅샷이 수동 보정보다 최신이므로 수동 보정은 자연히 밀려남
@@ -3690,7 +3695,7 @@ function handleIncomingMessage(index) {
         persistChat();
     }
     diagnosticTrackBody(message, index, 'after_collection');
-    if (snapshotForMessage(message)?.state && !snapshotMatchesMessage(message)) diagnosticRecord('cache_invalidated', { reason: 'body_signature_mismatch', message: index, ...diagnosticCache(message) });
+    if (diagnosticsEnabled() && snapshotForMessage(message)?.state && !snapshotMatchesMessage(message)) diagnosticRecord('cache_invalidated', () => ({ reason: 'body_signature_mismatch', message: index, ...diagnosticCache(message) }));
     const completenessState = state ?? snapshotForMessage(message)?.state ?? null;
     const completenessIssues = found ? stateCompletenessIssues(completenessState, settings) : [];
     if (!found || completenessIssues.length) {
@@ -4171,9 +4176,26 @@ function refreshPromptSize(prompt) {
     });
 }
 
+// Stage controls only change pacing. Preserve the existing state editors and lists.
+function updateSlowBurnUi() {
+    if (!uiReady || !popupOpen) return;
+    if (activeUiTab === 'state') renderSlowBurnPanel(getSettings());
+    updatePromptPreview();
+    renderDiagnostics();
+}
+
+function updatePromptPreview() {
+    if (!uiReady || !popupOpen || activeUiTab !== 'state') return;
+    const preview = element('tns-prompt-preview');
+    if (!preview || preview.hidden) return;
+    const prompt = isSupervising() ? buildInjection() : '';
+    element('tns-prompt-text').textContent = prompt || '(지금은 주입할 내용이 없어요)';
+    refreshPromptSize(prompt);
+}
+
 function updateUi() {
     syncDiagnosticFetch();
-    if (!uiReady) return;
+    if (!uiReady || !popupOpen) return;
     try {
         renderCustomInjectionUi();
         renderSceneCollectionUi();
@@ -4228,7 +4250,6 @@ function updateUi() {
 
         element('tns-adult-warning').hidden = Boolean(settings.adultConfirmed);
 
-        const armed = isSupervising();
         const heat = effectiveState().state?.heat;
         const heatText = meta?.autoArmed && meta.armSource === 'local'
             ? ' (본문 신호 감지)'
@@ -4252,15 +4273,12 @@ function updateUi() {
             ? '누락·변경 상태 복구' : '상태 다시 분석';
         element('tns-refine').title = '선택한 보정 연결로 최신 답변을 분석합니다. 추가 AI 호출 비용이 발생합니다.';
         element('tns-force-arm-label').textContent = isFullyArmed() ? '개입 해제' : '지금 개입';
-        renderStatePanel();
-        autoSizeSceneFields();
-
-        const preview = element('tns-prompt-preview');
-        if (!preview.hidden) {
-            const prompt = armed ? buildInjection() : '';
-            element('tns-prompt-text').textContent = prompt || '(지금은 주입할 내용이 없어요)';
-            refreshPromptSize(prompt);
+        if (activeUiTab === 'state') {
+            renderStatePanel();
+            autoSizeSceneFields();
         }
+
+        updatePromptPreview();
     } catch (error) {
         console.error(`${LOG_PREFIX} UI 갱신 실패`, error);
     }
@@ -4283,7 +4301,7 @@ function bindUi() {
     bindCustomInjectionUi();
     bindSceneCollectionUi();
     bindSetting('tns-diagnostics-enabled', 'diagnosticsEnabled', Boolean, () => {
-        diagnosticRecord('recording_started', diagnosticState());
+        diagnosticRecord('recording_started', () => diagnosticState());
         renderDiagnostics();
     });
     element('tns-diagnostic-copy').addEventListener('click', () => { void copyDiagnostics(); });
@@ -4299,6 +4317,7 @@ function bindUi() {
             event.preventDefault();
             event.stopPropagation();
             setTab(button.dataset.tnsTab);
+            updateUi();
         }
     });
 
@@ -4478,7 +4497,7 @@ function bindUi() {
         meta.slowBurnStageOverride = Math.max(1, Math.min(6, current + offset));
         anchorSlowBurnStage(meta.slowBurnStageOverride);
         saveChatMeta();
-        updateUi();
+        updateSlowBurnUi();
     };
     element('tns-slow-burn-prev').addEventListener('click', () => setSlowBurnStage(-1));
     element('tns-slow-burn-next').addEventListener('click', () => setSlowBurnStage(1));
@@ -4496,7 +4515,7 @@ function bindUi() {
         }
         anchorSlowBurnStage(before.stage, Math.min(before.turns, before.requiredTurns));
         saveChatMeta();
-        updateUi();
+        updateSlowBurnUi();
     });
     element('tns-slow-burn-auto').addEventListener('click', () => {
         const meta = getChatMeta();

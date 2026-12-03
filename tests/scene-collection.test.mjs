@@ -67,6 +67,6 @@ test('production updateUi refreshes collection checkboxes on open and after each
  const source=fs.readFileSync(path,'utf8');const start=source.indexOf('function updateUi() {');
  const end=source.indexOf('        const settings = getSettings();',start);
  const head=source.slice(start,end);let calls=0;
- vm.runInNewContext(head+'} catch(e){throw e;} }; updateUi();',{unifiedHost:{uiChanged(){}},uiReady:true,syncDiagnosticFetch(){},renderCustomInjectionUi(){},renderSceneCollectionUi(){calls++;}});
+ vm.runInNewContext(head+'} catch(e){throw e;} }; updateUi();',{unifiedHost:{uiChanged(){}},uiReady:true,popupOpen:true,syncDiagnosticFetch(){},renderCustomInjectionUi(){},renderSceneCollectionUi(){calls++;}});
  assert.equal(calls,1);
 });
