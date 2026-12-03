@@ -752,7 +752,7 @@ const PROMPT_KEY = 'ttotto_nsfw_continuity';
 const CHAT_STATE_KEY = 'ttottoNsfw';
 const MESSAGE_EXTRA_KEY = 'ttottoNsfw';
 const LOG_PREFIX = '[🔞또또NSFW]';
-const EXTENSION_VERSION = '0.13.42';
+const EXTENSION_VERSION = '0.13.43';
 const CHAT_STATE_SCHEMA_VERSION = 1;
 const ALLOWED_GENERATION_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 const DEVELOPER_UNLOCK_TAPS = 7;
@@ -2881,7 +2881,7 @@ function buildTargetFinalEnforcementLines() {
 
 function buildSlowBurnLines(settings) {
     diagnosticRecord('slow_burn_policy_composed', () => ({ ...diagnosticStage(effectiveState().state, 'current'), ...diagnosticSlowBurn() }));
-    if (slowBurnTargetProgress().active) return buildTargetSlowBurnLines();
+    if (slowBurnTargetProgress().active) { scheduledSlowBurnState(settings); return buildTargetSlowBurnLines(); }
     const progress = slowBurnProgress(settings);
     if (progress.stage === null) return [
         '[SLOW-BURN — CURRENT STAGE UNCONFIRMED]',

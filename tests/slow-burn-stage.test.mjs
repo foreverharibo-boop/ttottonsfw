@@ -280,3 +280,18 @@ test('conflicting stage renders as recheck pending, allows manual selection and 
     assert.match(r.node('tns-slow-burn-stage').textContent, /5단계/);
     assert.equal(r.node('tns-slow-burn-source').textContent, 'AI 단계 감지');
 });
+
+
+test('developer target resets the automatic stage without diagnostic side effects', () => {
+    const r = setup(); r.receive();
+    r.settings.diagnosticsEnabled = false;
+    Object.assign(r.meta, { slowBurnStageOverride: 4, slowBurnLocked: true });
+    assert.match(r.prepare(), /CURRENT STAGE 4\/6/);
+    Object.assign(r.meta, { slowBurnStageOverride: null, slowBurnLocked: false,
+        slowBurnTarget: 'Discuss the plan', slowBurnTargetTurns: 3, slowBurnTargetActive: true });
+    r.settings.developerMode = true;
+    assert.match(r.prepare(), /USER-TARGET SLOW-BURN LOCK/);
+    r.meta.slowBurnTargetActive = false;
+    r.receive(report, 'Verified continuation.');
+    assert.match(r.prepare(), /CURRENT STAGE 5\/6/);
+});
