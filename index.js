@@ -752,7 +752,7 @@ const PROMPT_KEY = 'ttotto_nsfw_continuity';
 const CHAT_STATE_KEY = 'ttottoNsfw';
 const MESSAGE_EXTRA_KEY = 'ttottoNsfw';
 const LOG_PREFIX = '[🔞또또NSFW]';
-const EXTENSION_VERSION = '0.13.43';
+const EXTENSION_VERSION = '0.13.44';
 const CHAT_STATE_SCHEMA_VERSION = 1;
 const ALLOWED_GENERATION_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 const DEVELOPER_UNLOCK_TAPS = 7;
@@ -3903,7 +3903,6 @@ function renderStatePanel() {
     const settings = getSettings();
     const armMeta = getChatMeta(false);
     renderSlowBurnPanel(settings);
-    renderCardLinkPanel(settings);
     const sourceLabel = { 'body-changed': '저장 후 본문 변경 · 최신 온도 미확인 · 상태 다시 분석으로 복구 (추가 AI 호출)', 'missing-report': '최신 보고 누락 · 상태 다시 분석으로 복구 (추가 AI 호출)', tag: '응답 태그에서 추적됨', 'ai-refine': '보조 AI 보정 결과', manual: '수동 수정됨', none: '아직 기록 없음' }[source] ?? source;
     const incomplete = isFullyArmed() && stateCompletenessIssues(state, settings).length > 0;
     element('tns-state-source').textContent = refineRunning ? '보조 AI 분석 중…'
@@ -4273,6 +4272,7 @@ function updateUi() {
             ? '누락·변경 상태 복구' : '상태 다시 분석';
         element('tns-refine').title = '선택한 보정 연결로 최신 답변을 분석합니다. 추가 AI 호출 비용이 발생합니다.';
         element('tns-force-arm-label').textContent = isFullyArmed() ? '개입 해제' : '지금 개입';
+        if (activeUiTab === 'settings') renderCardLinkPanel(settings);
         if (activeUiTab === 'state') {
             renderStatePanel();
             autoSizeSceneFields();
