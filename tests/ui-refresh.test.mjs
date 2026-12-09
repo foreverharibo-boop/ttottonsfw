@@ -123,3 +123,15 @@ test('opening settings restores CardInject choices and refreshes empty-data guid
     assert.match(r.node(`${prefix}-card-link-note`).textContent, /데이터를 찾지 못했어요/);
     assert.equal(r.calls.scene + r.calls.stage + r.calls.preview, 0);
 });
+
+
+test('settings diagnostics generate reports only while the problem-solving page is visible', () => {
+    const r = runtime();
+    let open = false;
+    r.node(`ttotto-${nsfw ? 'nsfw' : 'sfw'}-settings`).querySelector = () => ({get open() {return open;}});
+    r.settings.diagnosticsEnabled = true;
+    r.api.show(true, 'settings'); r.api.renderDiagnostics(); assert.equal(r.calls.report, 0);
+    open = true; r.api.renderDiagnostics(); assert.equal(r.calls.report, 1);
+    r.api.show(true, 'state'); r.api.renderDiagnostics(); assert.equal(r.calls.report, 1);
+    r.api.show(false, 'settings'); r.api.renderDiagnostics(); assert.equal(r.calls.report, 1);
+});
